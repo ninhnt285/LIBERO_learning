@@ -12,6 +12,7 @@
 | 4 | Check the packages and the GPU | Done |
 | 5 | Give the project its own LIBERO config and check that LIBERO loads | Done |
 | 6 | Set `MUJOCO_GL=egl` automatically when the venv is activated | Done |
+| 7 | Keep `.libero/` out of git (it is machine-specific) | Done |
 
 ---
 
@@ -147,10 +148,62 @@ Expected: `egl`.
 
 **Note:** `deactivate` does **not** unset `MUJOCO_GL` or `LIBERO_CONFIG_PATH`. They stay set in that terminal until you close it. That's harmless for this course.
 
+## Step 7 — Keep `.libero/` out of git (Done)
+
+**Problem:** `.libero/config.yaml` was committed. It stores **absolute paths**, and they are only valid on the machine that created it. The committed file points to `/home/tnguy248/...`, so on a machine where your home is `/home/nnguyen`, every path is missing and LIBERO fails as soon as it looks up a BDDL file, init state or asset.
+
+**Why it breaks quietly:** LIBERO only creates the config when `config.yaml` is **missing** (see the end of `libero/libero/__init__.py`). If the file exists, LIBERO trusts it and never checks the paths. So a stale committed config is never fixed automatically.
+
+**Fix:** treat `.libero/` like `.venv/`: every machine creates its own copy, and git ignores it.
+
+**7a. Untrack the folder and delete the stale local copy**
+```bash
+git rm -r .libero
+```
+This removes the file from git **and** from disk. That's what you want here, because the local copy has the wrong paths.
+
+**7b. Create a `.gitignore` in the project root**
+```bash
+printf '.libero/\ndatasets/\n__pycache__/\n' > .gitignore
+```
+```bash
+cat .gitignore
+```
+- `.libero/`: per-machine LIBERO paths (this step).
+- `datasets/`: LIBERO demonstration files (Lesson 5). They are several GB and can be downloaded again.
+- `__pycache__/`: Python bytecode created when you run scripts.
+- `.venv/` doesn't need an entry: uv puts its own `.gitignore` inside `.venv/`.
+
+**7c. Regenerate the config for this machine**
+
+Repeat Step 5b (venv active, so `LIBERO_CONFIG_PATH` is set):
+```bash
+python -c "from libero.libero import benchmark; print(list(benchmark.get_benchmark_dict().keys()))"
+```
+Answer **Y**, enter `~/Projects/LIBERO_learning`, and confirm with **Y**. Then check it:
+```bash
+cat .libero/config.yaml
+```
+Expected: every path starts with **this** machine's home folder (e.g. `/home/nnguyen/Projects/LIBERO_learning/...`).
+
+**7d. Check that git ignores it, then commit**
+```bash
+git status
+```
+Expected: `deleted: .libero/config.yaml` (staged) and `.gitignore` (untracked). The new `.libero/config.yaml` must **not** appear.
+```bash
+git add .gitignore
+```
+```bash
+git commit -m "Stop tracking machine-specific .libero config"
+```
+
+**On your other machine:** when you `git pull` this commit, git **deletes** that machine's `.libero/config.yaml`, because the commit removes it. Just repeat 7c there once. After that, git leaves both copies alone.
+
 ---
 
 ## Notes for every later lesson
 - **Headless rendering:** activating the venv sets `MUJOCO_GL=egl` (Step 6). Override it for one command with `MUJOCO_GL=osmesa python ...` if EGL fails.
 - **Assets:** scene assets are cached in `~/.cache/libero/assets`, already downloaded from an earlier project.
-- **Paths config:** this project uses its own config at `~/Projects/LIBERO_learning/.libero/config.yaml`, through `LIBERO_CONFIG_PATH`, which activating the venv sets. If you see path errors, check that the venv is active (`echo $LIBERO_CONFIG_PATH`) and then check this file.
+- **Paths config:** this project uses its own config at `~/Projects/LIBERO_learning/.libero/config.yaml`, through `LIBERO_CONFIG_PATH`, which activating the venv sets. If you see path errors, check that the venv is active (`echo $LIBERO_CONFIG_PATH`) and then check this file. It's machine-specific and ignored by git (Step 7). On a new machine, run Step 5b once to create it.
 - **Harmless warning:** robosuite's "No private macro file found" can be ignored.
